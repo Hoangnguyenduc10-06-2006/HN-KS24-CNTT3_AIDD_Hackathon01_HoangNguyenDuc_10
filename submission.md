@@ -243,6 +243,8 @@ Dán kết quả `git log --oneline`, `git diff --stat <commit đầu> HEAD`, `g
 
 ```text
 === git log --oneline (trước commit cập nhật submission.md) ===
+df380dd fix: enforce strict input type validation for guestName, JSON payloads, and UI filters
+4ec4770 docs: update git log and diff stat in submission.md
 16737c0 fix(4.1): return clear 400 error message when minNights exceeds max integer value
 d4ef78a docs: refresh git log, diff stat, and build output in submission.md
 12211d8 fix(4.1): support arbitrary large minNights and auto-clear stale error banner
@@ -257,6 +259,7 @@ b375b84 chore: initial commit with unmodified starter-kit
  AGENTS.md                                          |  50 +++
  docs/PLAN.md                                       |  71 ++++
  docs/SPEC.md                                       | 200 ++++++++++
+ .../java/com/homenest/config/JacksonConfig.java    |  26 ++
  .../com/homenest/controller/BookingController.java |  41 +-
  .../com/homenest/controller/ReportController.java  |  23 ++
  .../java/com/homenest/dto/ChangeDateRequest.java   |   8 +
@@ -265,13 +268,14 @@ b375b84 chore: initial commit with unmodified starter-kit
  .../homenest/exception/GlobalExceptionHandler.java |  14 +
  .../java/com/homenest/model/DateChangeHistory.java |  54 +++
  .../repository/DateChangeHistoryRepository.java    |   9 +
- .../java/com/homenest/service/BookingService.java  | 238 +++++++++++-
+ .../java/com/homenest/service/BookingService.java  | 257 +++++++++++-
+ .../controller/InputValidationWebTest.java         | 163 ++++++++
  .../com/homenest/service/BookingServiceTest.java   | 347 +++++++++++++++++
- homenest-booking/frontend/src/App.jsx              | 432 +++++++++++++++++++--
+ homenest-booking/frontend/src/App.jsx              | 431 +++++++++++++++++++--
  homenest-booking/frontend/src/api/bookingsApi.js   |  52 ++-
  homenest-booking/frontend/src/styles.css           |  55 ++-
- submission.md                                      | 246 +++++++++++-
- 17 files changed, 1835 insertions(+), 45 deletions(-)
+ submission.md                                      | 248 +++++++++++-
+ 19 files changed, 2043 insertions(+), 46 deletions(-)
 
 === git status ===
 On branch main
@@ -288,8 +292,8 @@ rendering chunks...
 computing gzip size...
 dist/index.html                   0.42 kB │ gzip:  0.28 kB
 dist/assets/index-BEqnePF1.css    2.26 kB │ gzip:  0.88 kB
-dist/assets/index-BMsdrDnt.js   156.31 kB │ gzip: 49.69 kB
-✓ built in 839ms
+dist/assets/index-MCFekbfh.js   156.32 kB │ gzip: 49.70 kB
+✓ built in 861ms
 
 Nhận xét phạm vi sửa:
 Không có tệp nào bị sửa ngoài phạm vi yêu cầu. Các tệp cấm sửa (sample-agent.diff, homenest-booking/database/init.sql, homenest-booking/.env.example) đều giữ nguyên như commit gốc; toàn bộ thay đổi chỉ nằm trong bộ tài liệu chuẩn bị (AGENTS.md, docs/), mã nguồn Backend/Frontend cho mục 4.1–4.3, unit test và phiếu submission.md; không có .env, backend/build/, backend/.gradle/, frontend/node_modules/ hay frontend/dist/ nào bị commit.
