@@ -243,6 +243,8 @@ Dán kết quả `git log --oneline`, `git diff --stat <commit đầu> HEAD`, `g
 
 ```text
 === git log --oneline (trước commit cập nhật submission.md) ===
+12211d8 fix(4.1): support arbitrary large minNights and auto-clear stale error banner
+915c067 docs: complete submission.md with real test evidence and sample-agent.diff review
 115d7d7 feat(4.3): add booking cancellation, same-tier room change, and daily report
 e801fa7 feat(4.2): add check-in date change with fee calculation and MySQL history
 87d7978 feat(4.1): fix date filter, add minNights filter and booking check-in
@@ -261,12 +263,13 @@ b375b84 chore: initial commit with unmodified starter-kit
  .../homenest/exception/GlobalExceptionHandler.java |  14 +
  .../java/com/homenest/model/DateChangeHistory.java |  54 +++
  .../repository/DateChangeHistoryRepository.java    |   9 +
- .../java/com/homenest/service/BookingService.java  | 235 +++++++++++-
- .../com/homenest/service/BookingServiceTest.java   | 342 +++++++++++++++++
- homenest-booking/frontend/src/App.jsx              | 422 +++++++++++++++++++--
+ .../java/com/homenest/service/BookingService.java  | 233 ++++++++++-
+ .../com/homenest/service/BookingServiceTest.java   | 346 +++++++++++++++++
+ homenest-booking/frontend/src/App.jsx              | 432 +++++++++++++++++++--
  homenest-booking/frontend/src/api/bookingsApi.js   |  52 ++-
- homenest-booking/frontend/src/styles.css           |  54 ++-
- 16 files changed, 1586 insertions(+), 29 deletions(-)
+ homenest-booking/frontend/src/styles.css           |  55 ++-
+ submission.md                                      | 243 +++++++++++-
+ 17 files changed, 1826 insertions(+), 45 deletions(-)
 
 === git status ===
 On branch main
@@ -281,10 +284,10 @@ transforming...
 ✓ 32 modules transformed.
 rendering chunks...
 computing gzip size...
-dist/index.html                   0.42 kB │ gzip:  0.29 kB
-dist/assets/index-BQBvmkj_.css    2.20 kB │ gzip:  0.86 kB
-dist/assets/index-Bbbcgtls.js   156.08 kB │ gzip: 49.58 kB
-✓ built in 544ms
+dist/index.html                   0.42 kB │ gzip:  0.28 kB
+dist/assets/index-BEqnePF1.css    2.26 kB │ gzip:  0.88 kB
+dist/assets/index-BMsdrDnt.js   156.31 kB │ gzip: 49.69 kB
+✓ built in 839ms
 
 Nhận xét phạm vi sửa:
 Không có tệp nào bị sửa ngoài phạm vi yêu cầu. Các tệp cấm sửa (sample-agent.diff, homenest-booking/database/init.sql, homenest-booking/.env.example) đều giữ nguyên như commit gốc; toàn bộ thay đổi chỉ nằm trong bộ tài liệu chuẩn bị (AGENTS.md, docs/), mã nguồn Backend/Frontend cho mục 4.1–4.3, unit test và phiếu submission.md; không có .env, backend/build/, backend/.gradle/, frontend/node_modules/ hay frontend/dist/ nào bị commit.
