@@ -11,6 +11,7 @@ import com.homenest.repository.BookingRepository;
 import com.homenest.repository.DateChangeHistoryRepository;
 import com.homenest.repository.RoomRepository;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -79,17 +80,13 @@ public class BookingService {
         throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid status filter");
       }
     }
-    Integer minNights = null;
+    BigInteger minNights = null;
     if (minNightsFilter != null && !minNightsFilter.isEmpty()) {
       if (!minNightsFilter.matches("^\\d+$")) {
         throw new ApiException(HttpStatus.BAD_REQUEST, "minNights must be an integer >= 1");
       }
-      try {
-        minNights = Integer.parseInt(minNightsFilter);
-      } catch (NumberFormatException ex) {
-        throw new ApiException(HttpStatus.BAD_REQUEST, "minNights must be an integer >= 1");
-      }
-      if (minNights < 1) {
+      minNights = new BigInteger(minNightsFilter);
+      if (minNights.compareTo(BigInteger.ONE) < 0) {
         throw new ApiException(HttpStatus.BAD_REQUEST, "minNights must be an integer >= 1");
       }
     }
@@ -104,9 +101,10 @@ public class BookingService {
       bookings = bookings.stream().filter(b -> b.getStatus() == targetStatus).toList();
     }
     if (minNights != null) {
-      final int targetMinNights = minNights;
+      final BigInteger targetMinNights = minNights;
       bookings = bookings.stream()
-          .filter(b -> ChronoUnit.DAYS.between(b.getCheckInDate(), b.getCheckOutDate()) >= targetMinNights)
+          .filter(b -> BigInteger.valueOf(ChronoUnit.DAYS.between(b.getCheckInDate(), b.getCheckOutDate()))
+              .compareTo(targetMinNights) >= 0)
           .toList();
     }
     if (date != null) {

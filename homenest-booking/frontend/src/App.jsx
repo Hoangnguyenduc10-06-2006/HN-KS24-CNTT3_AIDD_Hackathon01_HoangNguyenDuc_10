@@ -63,6 +63,7 @@ export default function App() {
     try {
       const data = await fetchDailyReport(targetDate);
       setReport(data);
+      setBanner((prev) => (prev?.type === "err" ? null : prev));
     } catch (err) {
       setBanner({ type: "err", text: err.message });
     }
@@ -79,6 +80,7 @@ export default function App() {
       }
       const reportData = await fetchDailyReport(effectiveReportDate);
       setReport(reportData);
+      setBanner((prev) => (prev?.type === "err" ? null : prev));
     } catch (err) {
       setBanner({ type: "err", text: err.message });
     }
@@ -322,7 +324,14 @@ export default function App() {
               </tr>
             </thead>
             <tbody>
-              {bookings.map((booking) => (
+              {bookings.length === 0 ? (
+                <tr>
+                  <td colSpan={10} className="empty-row">
+                    Không có đơn đặt phòng nào phù hợp bộ lọc.
+                  </td>
+                </tr>
+              ) : (
+                bookings.map((booking) => (
                 <tr key={booking.id}>
                   <td>{booking.id}</td>
                   <td>
@@ -372,7 +381,8 @@ export default function App() {
                     </button>
                   </td>
                 </tr>
-              ))}
+                ))
+              )}
             </tbody>
           </table>
         </div>
