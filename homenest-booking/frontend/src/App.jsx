@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { checkInBooking, createBooking, fetchBookings, fetchHealth, fetchRooms } from "./api/bookingsApi";
+import {
+  changeBookingDate,
+  checkInBooking,
+  createBooking,
+  fetchBookingDetail,
+  fetchBookings,
+  fetchHealth,
+  fetchRooms,
+} from "./api/bookingsApi";
 
 const INITIAL_FORM = {
   roomId: "1",
@@ -37,6 +45,10 @@ export default function App() {
   const [filters, setFilters] = useState({ status: "", date: "", minNights: "" });
   const [banner, setBanner] = useState(null);
 
+  const [changeDateModal, setChangeDateModal] = useState(null);
+  const [newCheckInDate, setNewCheckInDate] = useState("");
+  const [historyModal, setHistoryModal] = useState(null);
+
   async function refreshList(nextFilters = filters) {
     try {
       const [healthData, bookingsData] = await Promise.all([fetchHealth(), fetchBookings(nextFilters)]);
@@ -71,6 +83,37 @@ export default function App() {
       const data = await checkInBooking(booking.id);
       setBanner({ type: "ok", text: `Đã nhận phòng đơn #${data.booking.id} (${data.booking.guestName})` });
       await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  function openChangeDate(booking) {
+    setChangeDateModal(booking);
+    setNewCheckInDate(booking.checkInDate);
+  }
+
+  async function handleChangeDateSubmit(event) {
+    event.preventDefault();
+    if (!changeDateModal) return;
+    try {
+      const data = await changeBookingDate(changeDateModal.id, newCheckInDate);
+      setBanner({
+        type: "ok",
+        text: `Đã đổi ngày đơn #${data.booking.id} sang ${data.booking.checkInDate} → ${data.booking.checkOutDate}. Phí lần đổi: ${money(data.fee)} (Tổng phí đổi: ${money(data.booking.changeFee)})`,
+      });
+      setChangeDateModal(null);
+      setHistoryModal({ booking: data.booking, history: data.history });
+      await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function openHistory(booking) {
+    try {
+      const data = await fetchBookingDetail(booking.id);
+      setHistoryModal({ booking: data.booking, history: data.history });
     } catch (err) {
       setBanner({ type: "err", text: err.message });
     }
@@ -173,20 +216,106 @@ export default function App() {
                 <td>{booking.checkInDate} → {booking.checkOutDate}</td>
                 <td>{countNights(booking.checkInDate, booking.checkOutDate)}</td>
                 <td>{money(booking.roomCharge)}</td>
-                <td>{money(booking.changeFee)}</td>
+                <td>
+                  {money(booking.changeFee)}
+                  {booking.changeCount > 0 ? ` (${booking.changeCount} lần)` : ""}
+                </td>
                 <td>{STATUS_LABELS[booking.status] || booking.status}</td>
                 <td className="actions-cell">
                   {booking.status === "BOOKED" && (
-                    <button type="button" className="small" onClick={() => handleCheckIn(booking)}>
-                      Nhận phòng
-                    </button>
+                    <>
+                      <button type="button" className="small" onClick={() => handleCheckIn(booking)}>
+                        Nhận phòng
+                      </button>
+                      <button type="button" className="small secondary" onClick={() => openChangeDate(booking)}>
+                        Đổi ngày
+                      </button>
+                    </>
                   )}
+                  <button type="button" className="small outline" onClick={() => openHistory(booking)}>
+                    Lịch sử ({booking.changeCount})
+                  </button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      {changeDateModal && (
+        <div className="modal-backdrop" onClick={() => setChangeDateModal(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Đổi ngày nhận phòng — Đơn #{changeDateModal.id}</h3>
+            <p className="meta">
+              {changeDateModal.room?.name} · {changeDateModal.guestName} · Hiện tại: {changeDateModal.checkInDate} →{" "}
+              {changeDateModal.checkOutDate} ({countNights(changeDateModal.checkInDate, changeDateModal.checkOutDate)}{" "}
+              đêm, đã đổi {changeDateModal.changeCount}/2 lần)
+            </p>
+            <form onSubmit={handleChangeDateSubmit} className="modal-form">
+              <label>
+                Ngày nhận phòng mới{" "}
+                <input
+                  type="date"
+                  value={newCheckInDate}
+                  onChange={(e) => setNewCheckInDate(e.target.value)}
+                  required
+                />
+              </label>
+              <div className="modal-actions">
+                <button type="submit">Xác nhận đổi ngày</button>
+                <button type="button" className="secondary" onClick={() => setChangeDateModal(null)}>
+                  Đóng
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {historyModal && (
+        <div className="modal-backdrop" onClick={() => setHistoryModal(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Lịch sử đổi ngày — Đơn #{historyModal.booking.id}</h3>
+            <p className="meta">
+              {historyModal.booking.room?.name} · {historyModal.booking.guestName} · Tổng lần đổi:{" "}
+              {historyModal.booking.changeCount} · Tổng phí đổi: {money(historyModal.booking.changeFee)}
+            </p>
+            {historyModal.history.length === 0 ? (
+              <p className="meta">Chưa có bản ghi lịch sử đổi ngày nào được lưu trong hệ thống.</p>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th>Lần</th>
+                    <th>Ngày nhận cũ</th>
+                    <th>Ngày nhận mới</th>
+                    <th>Báo trước (ngày)</th>
+                    <th>Phí đổi</th>
+                    <th>Ngày thực hiện</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {historyModal.history.map((item, idx) => (
+                    <tr key={item.id}>
+                      <td>{idx + 1}</td>
+                      <td>{item.oldCheckInDate}</td>
+                      <td>{item.newCheckInDate}</td>
+                      <td>{item.noticeDays}</td>
+                      <td>{money(item.fee)}</td>
+                      <td>{item.changedDate}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <div className="modal-actions">
+              <button type="button" className="secondary" onClick={() => setHistoryModal(null)}>
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
