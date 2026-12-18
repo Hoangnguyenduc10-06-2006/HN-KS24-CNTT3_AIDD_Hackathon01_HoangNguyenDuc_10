@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import {
+  cancelBooking,
   changeBookingDate,
+  changeBookingRoom,
   checkInBooking,
   createBooking,
   fetchBookingDetail,
   fetchBookings,
+  fetchDailyReport,
   fetchHealth,
   fetchRooms,
 } from "./api/bookingsApi";
@@ -45,15 +48,37 @@ export default function App() {
   const [filters, setFilters] = useState({ status: "", date: "", minNights: "" });
   const [banner, setBanner] = useState(null);
 
+  const [reportDate, setReportDate] = useState("");
+  const [report, setReport] = useState(null);
+
   const [changeDateModal, setChangeDateModal] = useState(null);
   const [newCheckInDate, setNewCheckInDate] = useState("");
   const [historyModal, setHistoryModal] = useState(null);
+  const [cancelModal, setCancelModal] = useState(null);
+  const [changeRoomModal, setChangeRoomModal] = useState(null);
+  const [newRoomId, setNewRoomId] = useState("");
 
-  async function refreshList(nextFilters = filters) {
+  async function loadReport(targetDate) {
+    if (!targetDate) return;
+    try {
+      const data = await fetchDailyReport(targetDate);
+      setReport(data);
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function refreshList(nextFilters = filters, nextReportDate = reportDate) {
     try {
       const [healthData, bookingsData] = await Promise.all([fetchHealth(), fetchBookings(nextFilters)]);
       setToday(healthData.today);
       setBookings(bookingsData.bookings);
+      const effectiveReportDate = nextReportDate || healthData.today;
+      if (!nextReportDate) {
+        setReportDate(effectiveReportDate);
+      }
+      const reportData = await fetchDailyReport(effectiveReportDate);
+      setReport(reportData);
     } catch (err) {
       setBanner({ type: "err", text: err.message });
     }
@@ -119,6 +144,45 @@ export default function App() {
     }
   }
 
+  async function handleConfirmCancel() {
+    if (!cancelModal) return;
+    try {
+      const data = await cancelBooking(cancelModal.id);
+      setBanner({
+        type: "ok",
+        text: `Đã huỷ đơn #${data.booking.id}. Phí phạt huỷ: ${money(data.cancelFee)}, Hoàn lại: ${money(data.refundAmount)}`,
+      });
+      setCancelModal(null);
+      await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  function openChangeRoom(booking) {
+    setChangeRoomModal(booking);
+    const sameTierCandidate = rooms.find(
+      (r) => r.roomType === booking.room?.roomType && r.id !== booking.room?.id
+    );
+    setNewRoomId(sameTierCandidate ? String(sameTierCandidate.id) : "");
+  }
+
+  async function handleChangeRoomSubmit(event) {
+    event.preventDefault();
+    if (!changeRoomModal) return;
+    try {
+      const data = await changeBookingRoom(changeRoomModal.id, Number(newRoomId));
+      setBanner({
+        type: "ok",
+        text: `Đã đổi phòng đơn #${data.booking.id} sang ${data.booking.room?.name} (giữ nguyên giá ${money(data.booking.nightlyRate)}/đêm, không tính vào số lần đổi ngày)`,
+      });
+      setChangeRoomModal(null);
+      await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
   function changeFilter(field, value) {
     const next = { ...filters, [field]: value };
     setFilters(next);
@@ -131,12 +195,60 @@ export default function App() {
     refreshList(reset);
   }
 
+  function handleReportDateChange(nextDate) {
+    setReportDate(nextDate);
+    if (nextDate) {
+      loadReport(nextDate);
+    }
+  }
+
   return (
     <div>
       <h1>HomeNest</h1>
       <div className="meta">Quản lý đặt phòng homestay · Ngày hệ thống: {today}</div>
 
       {banner && <div className={`banner ${banner.type}`}>{banner.text}</div>}
+
+      <div className="card">
+        <div className="report-header">
+          <h3>Báo cáo theo ngày</h3>
+          <div className="report-controls">
+            <label>
+              Ngày báo cáo{" "}
+              <input
+                type="date"
+                value={reportDate}
+                onChange={(e) => handleReportDateChange(e.target.value)}
+              />
+            </label>
+            <button type="button" className="secondary" onClick={() => loadReport(reportDate)}>
+              Xem báo cáo
+            </button>
+          </div>
+        </div>
+        {report && (
+          <div className="report-grid">
+            <div className="stat-box">
+              <div className="stat-label">Phòng có khách đêm {report.date}</div>
+              <div className="stat-value">
+                {report.occupiedRooms} / {report.totalRooms}
+              </div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-label">Công suất phòng</div>
+              <div className="stat-value">{report.occupancyRate}%</div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-label">Doanh thu phòng</div>
+              <div className="stat-value">{money(report.roomRevenue)}</div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-label">Tiền phạt huỷ ngày {report.date}</div>
+              <div className="stat-value">{money(report.cancelFeeRevenue)}</div>
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="card">
         <h3>Tạo đơn đặt phòng</h3>
@@ -193,53 +305,77 @@ export default function App() {
             </button>
           )}
         </div>
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Phòng</th>
-              <th>Khách</th>
-              <th>Nhận → Trả</th>
-              <th>Số đêm</th>
-              <th>Tiền phòng</th>
-              <th>Phí đổi</th>
-              <th>Trạng thái</th>
-              <th>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {bookings.map((booking) => (
-              <tr key={booking.id}>
-                <td>{booking.id}</td>
-                <td>{booking.room?.name}</td>
-                <td>{booking.guestName}</td>
-                <td>{booking.checkInDate} → {booking.checkOutDate}</td>
-                <td>{countNights(booking.checkInDate, booking.checkOutDate)}</td>
-                <td>{money(booking.roomCharge)}</td>
-                <td>
-                  {money(booking.changeFee)}
-                  {booking.changeCount > 0 ? ` (${booking.changeCount} lần)` : ""}
-                </td>
-                <td>{STATUS_LABELS[booking.status] || booking.status}</td>
-                <td className="actions-cell">
-                  {booking.status === "BOOKED" && (
-                    <>
-                      <button type="button" className="small" onClick={() => handleCheckIn(booking)}>
-                        Nhận phòng
-                      </button>
-                      <button type="button" className="small secondary" onClick={() => openChangeDate(booking)}>
-                        Đổi ngày
-                      </button>
-                    </>
-                  )}
-                  <button type="button" className="small outline" onClick={() => openHistory(booking)}>
-                    Lịch sử ({booking.changeCount})
-                  </button>
-                </td>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Phòng</th>
+                <th>Khách</th>
+                <th>Nhận → Trả</th>
+                <th>Đêm</th>
+                <th>Tiền phòng</th>
+                <th>Phí đổi</th>
+                <th>Phạt huỷ / Hoàn</th>
+                <th>Trạng thái</th>
+                <th>Thao tác</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {bookings.map((booking) => (
+                <tr key={booking.id}>
+                  <td>{booking.id}</td>
+                  <td>
+                    {booking.room?.name}
+                    <div className="sub-meta">{ROOM_TYPE_LABELS[booking.room?.roomType]}</div>
+                  </td>
+                  <td>{booking.guestName}</td>
+                  <td>{booking.checkInDate} → {booking.checkOutDate}</td>
+                  <td>{countNights(booking.checkInDate, booking.checkOutDate)}</td>
+                  <td>{money(booking.roomCharge)}</td>
+                  <td>
+                    {money(booking.changeFee)}
+                    {booking.changeCount > 0 ? <div className="sub-meta">{booking.changeCount} lần</div> : null}
+                  </td>
+                  <td>
+                    {booking.status === "CANCELLED" ? (
+                      <div>
+                        <div>Phạt: {money(booking.cancelFee)}</div>
+                        <div className="sub-meta">Hoàn: {money(booking.refundAmount)}</div>
+                      </div>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td>{STATUS_LABELS[booking.status] || booking.status}</td>
+                  <td className="actions-cell">
+                    {booking.status === "BOOKED" && (
+                      <>
+                        <button type="button" className="small" onClick={() => handleCheckIn(booking)}>
+                          Nhận phòng
+                        </button>
+                        <button type="button" className="small secondary" onClick={() => openChangeDate(booking)}>
+                          Đổi ngày
+                        </button>
+                        <button type="button" className="small danger" onClick={() => setCancelModal(booking)}>
+                          Huỷ đơn
+                        </button>
+                      </>
+                    )}
+                    {(booking.status === "BOOKED" || booking.status === "CHECKED_IN") && (
+                      <button type="button" className="small secondary" onClick={() => openChangeRoom(booking)}>
+                        Đổi phòng
+                      </button>
+                    )}
+                    <button type="button" className="small outline" onClick={() => openHistory(booking)}>
+                      Lịch sử ({booking.changeCount})
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {changeDateModal && (
@@ -313,6 +449,63 @@ export default function App() {
                 Đóng
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {cancelModal && (
+        <div className="modal-backdrop" onClick={() => setCancelModal(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Xác nhận huỷ đơn #{cancelModal.id}</h3>
+            <p className="meta">
+              Khách: {cancelModal.guestName} · {cancelModal.room?.name} · Kỳ ở: {cancelModal.checkInDate} →{" "}
+              {cancelModal.checkOutDate} · Tiền phòng: {money(cancelModal.roomCharge)}
+            </p>
+            <p className="meta">
+              Phí phạt huỷ tính theo số ngày báo trước (0 / 1 / 2 đêm, tối đa bằng số đêm ở). Phí đổi ngày đã thu không hoàn lại.
+            </p>
+            <div className="modal-actions">
+              <button type="button" className="danger" onClick={handleConfirmCancel}>
+                Xác nhận huỷ đơn
+              </button>
+              <button type="button" className="secondary" onClick={() => setCancelModal(null)}>
+                Quay lại
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {changeRoomModal && (
+        <div className="modal-backdrop" onClick={() => setChangeRoomModal(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Đổi phòng cùng hạng — Đơn #{changeRoomModal.id}</h3>
+            <p className="meta">
+              Phòng hiện tại: {changeRoomModal.room?.name} ({ROOM_TYPE_LABELS[changeRoomModal.room?.roomType]}) · Kỳ ở:{" "}
+              {changeRoomModal.checkInDate} → {changeRoomModal.checkOutDate}. Giữ nguyên giá phòng ban đầu và không tính vào số lần đổi ngày.
+            </p>
+            <form onSubmit={handleChangeRoomSubmit} className="modal-form">
+              <label>
+                Chọn phòng mới{" "}
+                <select value={newRoomId} onChange={(e) => setNewRoomId(e.target.value)} required>
+                  <option value="">-- Chọn phòng --</option>
+                  {rooms
+                    .filter((room) => room.id !== changeRoomModal.room?.id)
+                    .map((room) => (
+                      <option key={room.id} value={room.id}>
+                        {room.name} - {ROOM_TYPE_LABELS[room.roomType]} ({money(room.nightlyRate)}/đêm)
+                        {room.roomType === changeRoomModal.room?.roomType ? " [Cùng hạng]" : " [Khác hạng]"}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <div className="modal-actions">
+                <button type="submit">Xác nhận đổi phòng</button>
+                <button type="button" className="secondary" onClick={() => setChangeRoomModal(null)}>
+                  Đóng
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import com.homenest.dto.DailyReportResponse;
 import com.homenest.exception.ApiException;
 import com.homenest.model.Booking;
 import com.homenest.model.BookingStatus;
@@ -204,5 +205,138 @@ class BookingServiceTest {
     Map<String, Object> res1 = bookingService.changeCheckInDate(1L, "2026-12-22");
     assertEquals(200000, res1.get("fee"));
     assertEquals(LocalDate.parse("2026-12-24"), b1.getCheckOutDate());
+  }
+
+  @Test
+  void cancelBookingCalculatesPenaltyRefundAndBlocksSubsequentOperations() {
+    Room r3 = room(3L, "Room 103", RoomType.STANDARD, 500000);
+    Room r4 = room(4L, "Room 104", RoomType.STANDARD, 550000);
+    Room r6 = room(6L, "Room 202", RoomType.DELUXE, 850000);
+    Room r8 = room(8L, "Room 204", RoomType.DELUXE, 1000000);
+
+    Booking b5 = booking(5L, r3, "2026-12-27", "2026-12-29", BookingStatus.BOOKED); // 9d notice -> 0 penalty
+    Booking b6 = booking(6L, r4, "2026-12-22", "2026-12-25", BookingStatus.BOOKED); // 4d notice -> 1 night = 550k
+    Booking b12 = booking(12L, r3, "2026-12-20", "2026-12-23", BookingStatus.BOOKED); // 2d notice -> 2 nights = 1M
+    b12.setChangeFee(150000); // Prior changeFee must NOT be refunded
+    Booking b13 = booking(13L, r6, "2026-12-19", "2026-12-20", BookingStatus.BOOKED); // 1d notice, 1 night -> capped at 1 night = 850k
+    Booking b14 = booking(14L, r8, "2026-12-17", "2026-12-19", BookingStatus.BOOKED); // past check-in -> 409
+    Booking b3 = booking(3L, r6, "2026-12-16", "2026-12-19", BookingStatus.CHECKED_IN); // wrong status -> 409
+
+    when(bookingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+    when(bookingRepository.findById(5L)).thenReturn(Optional.of(b5));
+    when(bookingRepository.findById(6L)).thenReturn(Optional.of(b6));
+    when(bookingRepository.findById(12L)).thenReturn(Optional.of(b12));
+    when(bookingRepository.findById(13L)).thenReturn(Optional.of(b13));
+    when(bookingRepository.findById(14L)).thenReturn(Optional.of(b14));
+    when(bookingRepository.findById(3L)).thenReturn(Optional.of(b3));
+    when(bookingRepository.findById(999L)).thenReturn(Optional.empty());
+
+    Map<String, Object> r5 = bookingService.cancelBooking(5L);
+    assertEquals(0, r5.get("cancelFee"));
+    assertEquals(1000000, r5.get("refundAmount"));
+    assertEquals(BookingStatus.CANCELLED, b5.getStatus());
+    assertEquals(LocalDate.parse("2026-12-18"), b5.getCancelledDate());
+
+    Map<String, Object> r6Res = bookingService.cancelBooking(6L);
+    assertEquals(550000, r6Res.get("cancelFee"));
+    assertEquals(1100000, r6Res.get("refundAmount"));
+
+    Map<String, Object> r12 = bookingService.cancelBooking(12L);
+    assertEquals(1000000, r12.get("cancelFee"));
+    assertEquals(500000, r12.get("refundAmount"));
+    assertEquals(150000, b12.getChangeFee());
+
+    Map<String, Object> r13 = bookingService.cancelBooking(13L);
+    assertEquals(850000, r13.get("cancelFee"));
+    assertEquals(0, r13.get("refundAmount"));
+
+    // After cancellation, check-in and change-date must fail with 409
+    assertEquals(HttpStatus.CONFLICT, assertThrows(ApiException.class, () -> bookingService.checkIn(12L)).getStatus());
+    assertEquals(HttpStatus.CONFLICT, assertThrows(ApiException.class, () -> bookingService.changeCheckInDate(12L, "2026-12-26")).getStatus());
+
+    // Invalid cancel requests
+    assertEquals(HttpStatus.CONFLICT, assertThrows(ApiException.class, () -> bookingService.cancelBooking(14L)).getStatus());
+    assertEquals(HttpStatus.CONFLICT, assertThrows(ApiException.class, () -> bookingService.cancelBooking(3L)).getStatus());
+    assertEquals(HttpStatus.NOT_FOUND, assertThrows(ApiException.class, () -> bookingService.cancelBooking(999L)).getStatus());
+  }
+
+  @Test
+  void changeRoomFollowsSameTierDecisionAndPreservesPriceAndChangeCount() {
+    Room r1 = room(1L, "Room 101", RoomType.STANDARD, 400000);
+    Room r5 = room(5L, "Room 201", RoomType.DELUXE, 800000);
+    Room r6 = room(6L, "Room 202", RoomType.DELUXE, 850000);
+    Room r7 = room(7L, "Room 203", RoomType.DELUXE, 900000);
+
+    Booking b3 = booking(3L, r5, "2026-12-16", "2026-12-19", BookingStatus.CHECKED_IN);
+    Booking b4 = booking(4L, r6, "2026-12-17", "2026-12-18", BookingStatus.CHECKED_IN);
+    Booking b10 = booking(10L, r7, "2026-12-15", "2026-12-17", BookingStatus.CHECKED_OUT);
+
+    when(bookingRepository.findById(3L)).thenReturn(Optional.of(b3));
+    when(bookingRepository.findById(10L)).thenReturn(Optional.of(b10));
+    when(roomRepository.findById(1L)).thenReturn(Optional.of(r1));
+    when(roomRepository.findById(6L)).thenReturn(Optional.of(r6));
+    when(roomRepository.findById(7L)).thenReturn(Optional.of(r7));
+    when(roomRepository.findById(999L)).thenReturn(Optional.empty());
+    when(bookingRepository.findByRoomIdAndStatusIn(eq(6L), any())).thenReturn(List.of(b4));
+    when(bookingRepository.findByRoomIdAndStatusIn(eq(7L), any())).thenReturn(List.of());
+    when(bookingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+    // Different room type -> 409
+    assertEquals(HttpStatus.CONFLICT, assertThrows(ApiException.class, () -> bookingService.changeRoom(3L, 1L)).getStatus());
+    // Overlapping booking in target room -> 409
+    assertEquals(HttpStatus.CONFLICT, assertThrows(ApiException.class, () -> bookingService.changeRoom(3L, 6L)).getStatus());
+    // Same room -> 400
+    assertEquals(HttpStatus.BAD_REQUEST, assertThrows(ApiException.class, () -> bookingService.changeRoom(3L, 5L)).getStatus());
+    // Missing room -> 404
+    assertEquals(HttpStatus.NOT_FOUND, assertThrows(ApiException.class, () -> bookingService.changeRoom(3L, 999L)).getStatus());
+    // Checked-out booking -> 409
+    assertEquals(HttpStatus.CONFLICT, assertThrows(ApiException.class, () -> bookingService.changeRoom(10L, 6L)).getStatus());
+
+    // Valid same-tier switch: preserves original nightlyRate, roomCharge, and changeCount
+    Map<String, Object> res = bookingService.changeRoom(3L, 7L);
+    assertEquals(5L, res.get("previousRoomId"));
+    assertEquals(7L, res.get("newRoomId"));
+    assertEquals(7L, b3.getRoom().getId());
+    assertEquals(800000, b3.getNightlyRate());
+    assertEquals(2400000, b3.getRoomCharge());
+    assertEquals(0, b3.getChangeCount());
+  }
+
+  @Test
+  void dailyReportComputesOccupancyHalfUpRevenueAndCancelFees() {
+    Room r1 = room(1L, "Room 101", RoomType.STANDARD, 400000);
+    Room r5 = room(5L, "Room 201", RoomType.DELUXE, 800000);
+    Room r6 = room(6L, "Room 202", RoomType.DELUXE, 850000);
+    Room r8 = room(8L, "Room 204", RoomType.DELUXE, 1000000);
+
+    Booking b1 = booking(1L, r1, "2026-12-18", "2026-12-20", BookingStatus.BOOKED);
+    Booking b3 = booking(3L, r5, "2026-12-16", "2026-12-19", BookingStatus.CHECKED_IN);
+    Booking b4 = booking(4L, r6, "2026-12-17", "2026-12-18", BookingStatus.CHECKED_IN);
+    Booking b14 = booking(14L, r8, "2026-12-17", "2026-12-19", BookingStatus.BOOKED);
+    Booking b11 = booking(11L, r1, "2026-12-22", "2026-12-24", BookingStatus.CANCELLED);
+    b11.setCancelFee(400000);
+    b11.setCancelledDate(LocalDate.parse("2026-12-16"));
+    Booking b19 = booking(19L, r6, "2026-12-14", "2026-12-17", BookingStatus.CANCELLED);
+    b19.setCancelFee(850000);
+    b19.setCancelledDate(LocalDate.parse("2026-12-10"));
+
+    when(roomRepository.count()).thenReturn(8L);
+    when(bookingRepository.findAll()).thenReturn(List.of(b1, b3, b4, b14, b11, b19));
+
+    DailyReportResponse rep18 = bookingService.getDailyReport("2026-12-18");
+    assertEquals(3, rep18.getOccupiedRooms());
+    assertEquals(8, rep18.getTotalRooms());
+    assertEquals(38, rep18.getOccupancyRate());
+    assertEquals(2200000, rep18.getRoomRevenue());
+    assertEquals(0, rep18.getCancelFeeRevenue());
+
+    DailyReportResponse rep16 = bookingService.getDailyReport("2026-12-16");
+    assertEquals(1, rep16.getOccupiedRooms());
+    assertEquals(13, rep16.getOccupancyRate()); // 12.5% -> 13% HALF_UP
+    assertEquals(800000, rep16.getRoomRevenue());
+    assertEquals(400000, rep16.getCancelFeeRevenue());
+
+    assertEquals(HttpStatus.BAD_REQUEST, assertThrows(ApiException.class, () -> bookingService.getDailyReport(null)).getStatus());
+    assertEquals(HttpStatus.BAD_REQUEST, assertThrows(ApiException.class, () -> bookingService.getDailyReport("2026-02-30")).getStatus());
   }
 }
