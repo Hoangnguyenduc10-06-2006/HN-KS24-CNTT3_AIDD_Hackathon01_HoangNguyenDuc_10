@@ -59,7 +59,6 @@ export default function App() {
   const [newRoomId, setNewRoomId] = useState("");
 
   async function loadReport(targetDate) {
-    if (!targetDate) return;
     try {
       const data = await fetchDailyReport(targetDate);
       setReport(data);
@@ -264,6 +263,7 @@ export default function App() {
           </select>
           <input
             placeholder="Tên khách"
+            maxLength={100}
             value={form.guestName}
             onChange={(e) => setForm({ ...form, guestName: e.target.value })}
           />
@@ -292,9 +292,8 @@ export default function App() {
           <label>
             Số đêm tối thiểu{" "}
             <input
-              type="number"
-              min="1"
-              step="1"
+              type="text"
+              inputMode="numeric"
               placeholder="VD: 2"
               value={filters.minNights}
               onChange={(e) => changeFilter("minNights", e.target.value)}

@@ -26,9 +26,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class BookingService {
   public static final int MAX_NIGHTS = 14;
+  public static final int MAX_GUEST_NAME_LENGTH = 100;
   public static final int MAX_CHANGE_COUNT = 2;
   public static final int FREE_CHANGE_NOTICE_DAYS = 7;
   public static final int MEDIUM_CHANGE_NOTICE_DAYS = 3;
+  private static final String VALID_GUEST_NAME_REGEX = "^[\\p{L}\\s'.-]+$";
   private static final List<BookingStatus> ACTIVE_STATUSES = List.of(BookingStatus.BOOKED, BookingStatus.CHECKED_IN);
 
   private final BookingRepository bookingRepository;
@@ -160,8 +162,20 @@ public class BookingService {
     if (request == null || request.getGuestName() == null || request.getGuestName().isBlank()) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "guestName is required");
     }
+    String trimmedGuestName = request.getGuestName().trim();
+    if (trimmedGuestName.length() > MAX_GUEST_NAME_LENGTH) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "guestName must be at most 100 characters");
+    }
+    if (!trimmedGuestName.matches(VALID_GUEST_NAME_REGEX) || !trimmedGuestName.matches(".*\\p{L}.*")) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST,
+          "guestName must contain only letters and spaces (no numbers or special characters)");
+    }
     if (request.getRoomId() == null) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "roomId is required");
+    }
+    if (request.getRoomId() <= 0) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "roomId must be a positive integer");
     }
     Room room = roomRepository.findById(request.getRoomId())
         .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found"));
@@ -183,7 +197,7 @@ public class BookingService {
 
     Booking booking = new Booking();
     booking.setRoom(room);
-    booking.setGuestName(request.getGuestName().trim());
+    booking.setGuestName(trimmedGuestName);
     booking.setCheckInDate(checkInDate);
     booking.setCheckOutDate(checkOutDate);
     booking.setNightlyRate(room.getNightlyRate());
@@ -292,6 +306,9 @@ public class BookingService {
     Booking booking = findBooking(bookingId);
     if (newRoomId == null) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "newRoomId is required");
+    }
+    if (newRoomId <= 0) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "newRoomId must be a positive integer");
     }
     if (booking.getStatus() != BookingStatus.BOOKED && booking.getStatus() != BookingStatus.CHECKED_IN) {
       throw new ApiException(HttpStatus.CONFLICT, "Only BOOKED or CHECKED_IN bookings can change rooms");
