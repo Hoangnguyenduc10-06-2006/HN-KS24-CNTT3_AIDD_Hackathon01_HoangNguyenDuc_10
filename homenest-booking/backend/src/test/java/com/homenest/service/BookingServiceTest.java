@@ -89,9 +89,10 @@ class BookingServiceTest {
     List<Booking> result = bookingService.listBookings("BOOKED", "3", null);
     assertEquals(List.of(6L), result.stream().map(Booking::getId).toList());
 
-    // Very large positive integer should return empty list (200), not 400
-    List<Booking> huge = bookingService.listBookings(null, "9999999999", null);
-    assertTrue(huge.isEmpty());
+    // Overly large integer (> Integer.MAX_VALUE) should return 400 with a clear overflow message
+    ApiException tooLarge = assertThrows(ApiException.class, () -> bookingService.listBookings(null, "9999999999", null));
+    assertEquals(HttpStatus.BAD_REQUEST, tooLarge.getStatus());
+    assertTrue(tooLarge.getMessage().contains("too large"));
 
     for (String bad : List.of("0", "-1", "2.5", "abc", " 2")) {
       ApiException ex = assertThrows(ApiException.class, () -> bookingService.listBookings(null, bad, null));

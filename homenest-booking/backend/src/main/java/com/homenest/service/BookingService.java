@@ -80,15 +80,21 @@ public class BookingService {
         throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid status filter");
       }
     }
-    BigInteger minNights = null;
+    Integer minNights = null;
     if (minNightsFilter != null && !minNightsFilter.isEmpty()) {
       if (!minNightsFilter.matches("^\\d+$")) {
         throw new ApiException(HttpStatus.BAD_REQUEST, "minNights must be an integer >= 1");
       }
-      minNights = new BigInteger(minNightsFilter);
-      if (minNights.compareTo(BigInteger.ONE) < 0) {
+      BigInteger parsedMinNights = new BigInteger(minNightsFilter);
+      if (parsedMinNights.compareTo(BigInteger.ONE) < 0) {
         throw new ApiException(HttpStatus.BAD_REQUEST, "minNights must be an integer >= 1");
       }
+      if (parsedMinNights.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0) {
+        throw new ApiException(
+            HttpStatus.BAD_REQUEST,
+            "minNights is too large (maximum allowed value is " + Integer.MAX_VALUE + ")");
+      }
+      minNights = parsedMinNights.intValueExact();
     }
     LocalDate date = null;
     if (dateFilter != null && !dateFilter.isEmpty()) {
@@ -101,10 +107,9 @@ public class BookingService {
       bookings = bookings.stream().filter(b -> b.getStatus() == targetStatus).toList();
     }
     if (minNights != null) {
-      final BigInteger targetMinNights = minNights;
+      final int targetMinNights = minNights;
       bookings = bookings.stream()
-          .filter(b -> BigInteger.valueOf(ChronoUnit.DAYS.between(b.getCheckInDate(), b.getCheckOutDate()))
-              .compareTo(targetMinNights) >= 0)
+          .filter(b -> ChronoUnit.DAYS.between(b.getCheckInDate(), b.getCheckOutDate()) >= targetMinNights)
           .toList();
     }
     if (date != null) {
