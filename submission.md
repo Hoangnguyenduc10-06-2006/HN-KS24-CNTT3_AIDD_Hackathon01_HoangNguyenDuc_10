@@ -243,6 +243,8 @@ Dán kết quả `git log --oneline`, `git diff --stat <commit đầu> HEAD`, `g
 
 ```text
 === git log --oneline (trước commit cập nhật submission.md) ===
+16737c0 fix(4.1): return clear 400 error message when minNights exceeds max integer value
+d4ef78a docs: refresh git log, diff stat, and build output in submission.md
 12211d8 fix(4.1): support arbitrary large minNights and auto-clear stale error banner
 915c067 docs: complete submission.md with real test evidence and sample-agent.diff review
 115d7d7 feat(4.3): add booking cancellation, same-tier room change, and daily report
@@ -263,13 +265,13 @@ b375b84 chore: initial commit with unmodified starter-kit
  .../homenest/exception/GlobalExceptionHandler.java |  14 +
  .../java/com/homenest/model/DateChangeHistory.java |  54 +++
  .../repository/DateChangeHistoryRepository.java    |   9 +
- .../java/com/homenest/service/BookingService.java  | 233 ++++++++++-
- .../com/homenest/service/BookingServiceTest.java   | 346 +++++++++++++++++
+ .../java/com/homenest/service/BookingService.java  | 238 +++++++++++-
+ .../com/homenest/service/BookingServiceTest.java   | 347 +++++++++++++++++
  homenest-booking/frontend/src/App.jsx              | 432 +++++++++++++++++++--
  homenest-booking/frontend/src/api/bookingsApi.js   |  52 ++-
  homenest-booking/frontend/src/styles.css           |  55 ++-
- submission.md                                      | 243 +++++++++++-
- 17 files changed, 1826 insertions(+), 45 deletions(-)
+ submission.md                                      | 246 +++++++++++-
+ 17 files changed, 1835 insertions(+), 45 deletions(-)
 
 === git status ===
 On branch main
